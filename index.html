@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>La cantina in tasca</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cantina">
+<meta name="theme-color" content="#6e1f3a">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/* elenco a una colonna, raggruppato per categoria, pensato per il telefono */
+:root{--bg:#f4f5f2;--card:#fff;--ink:#1d211f;--mute:#5d6661;--line:#d9ded9;--accent:#6e1f3a;--on:#fff;--warn:#8a5300}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#121513;--card:#1b1f1d;--ink:#e8ece9;--mute:#9ca6a0;--line:#2e3531;--accent:#e08aa3;--on:#21060f;--warn:#e5ae55}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#121513;--card:#1b1f1d;--ink:#e8ece9;--mute:#9ca6a0;--line:#2e3531;--accent:#e08aa3;--on:#21060f;--warn:#e5ae55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 16px 40px}
+h1{font:600 30px/1.1 "Iowan Old Style",Palatino,Georgia,serif;margin:4px 0}
+h2{font:600 19px "Iowan Old Style",Palatino,Georgia,serif;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-width:0}
+button{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer}
+button.p{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.g{flex:1}
+.mute{color:var(--mute);font-size:14px}
+.warn{color:var(--warn);font-size:14px}
+section{margin-top:22px}
+.head{display:flex;justify-content:space-between;gap:8px;border-bottom:3px solid var(--c);padding-bottom:4px}
+.bot{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.bot .info{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;overflow-wrap:anywhere}
+.q{font-variant-numeric:tabular-nums;font-size:20px;min-width:2ch;text-align:center}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);width:min(560px,calc(100% - 20px));max-height:92%;padding:16px}
+dialog::backdrop{background:#0008}
+label{display:block;font-size:13px;color:var(--mute);margin-top:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+video{width:100%;border-radius:10px;background:#000}
+</style>
+</head>
+<body>
+<main>
+<h1>La cantina in tasca</h1>
+<div class="mute" id="summary">Carico la cantina…</div>
+<div class="warn" id="status" role="status"></div>
+<div class="row" style="margin-top:12px">
+  <button class="p g" id="bScan" disabled>Scansiona bottiglia</button>
+  <button id="bAdd" disabled>Aggiungi a mano</button>
+</div>
+<div class="row" style="margin-top:8px">
+  <input class="g" id="search" type="search" placeholder="Cerca vino, produttore, regione" aria-label="Cerca" style="width:auto">
+  <select id="filter" aria-label="Mostra" style="width:auto"><option value="in">In cantina</option><option value="due">Da bere quest'anno</option><option value="out">Finite</option></select>
+</div>
+<div id="list"></div>
+<div class="row" style="margin-top:28px">
+  <button id="bCats" disabled>Gestisci categorie</button>
+  <button id="bCsv" disabled>Esporta CSV</button>
+  <button id="bBackup" disabled>Salva copia completa</button>
+  <button id="bImport" disabled>Importa</button>
+  <input type="file" id="importFile" accept=".csv,.json,text/csv,application/json" hidden>
+</div>
+<p class="mute">I dati restano solo su questo dispositivo. Salva spesso una copia. Ricerca codici: <a href="https://it.openfoodfacts.org">Open Food Facts</a> (licenza ODbL).</p>
+<div hidden>
+</div>
+</main>
+
+<dialog id="dScan">
+  <h2>Scansiona il codice a barre</h2>
+  <video id="video" playsinline muted hidden></video>
+  <p class="mute" id="scanMsg"></p>
+  <div class="row"><button class="p" id="bLive">Avvia fotocamera</button><button id="bPhoto">Scatta una foto</button></div>
+  <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+  <label for="code">Oppure scrivi le cifre sotto le barre</label>
+  <div class="row"><input class="g" id="code" inputmode="numeric" style="width:auto"><button id="bCode">Cerca</button></div>
+  <p><button data-close>Chiudi</button></p>
+</dialog>
+
+<dialog id="dForm"><form id="form">
+  <h2 id="formTitle"></h2>
+  <p class="warn" id="codeNote" hidden></p>
+  <label for="name">Nome del vino</label><input id="name" required>
+  <label for="producer">Produttore</label><input id="producer">
+  <label for="cat">Categoria</label><select id="cat"></select>
+  <div class="two">
+    <div><label for="vintage">Annata (vuota se non c'è)</label><input id="vintage" inputmode="numeric" pattern="[0-9]{4}"></div>
+    <div><label for="qty">Bottiglie</label><input id="qty" type="number" min="0" step="1" required></div>
+    <div><label for="type">Tipo</label><select id="type"><option>Rosso</option><option>Bianco</option><option>Rosato</option><option>Spumante</option><option>Dolce / liquoroso</option></select></div>
+    <div><label for="region">Regione</label><input id="region"></div>
+    <div><label for="price">Prezzo (€)</label><input id="price" inputmode="decimal"></div>
+    <div><label for="place">Posizione in cantina</label><input id="place"></div>
+    <div><label for="from">Da bere dal (anno)</label><input id="from" inputmode="numeric" pattern="[0-9]{4}"></div>
+    <div><label for="to">Entro il (anno)</label><input id="to" inputmode="numeric" pattern="[0-9]{4}"></div>
+  </div>
+  <label for="barcode">Codice a barre</label><input id="barcode" inputmode="numeric">
+  <label for="notes">Note</label><textarea id="notes" rows="3"></textarea>
+  <div class="mute" id="history" style="margin-top:8px;white-space:pre-line"></div>
+  <div class="row" style="margin-top:14px"><button class="p g">Salva</button><button type="button" data-close>Annulla</button><button type="button" id="bDel">Elimina</button></div>
+</form></dialog>
+
+<dialog id="dDrink"><form id="drinkForm">
+  <h2 id="drinkTitle"></h2>
+  <label for="stars">Voto</label><select id="stars"><option value="">Senza voto</option><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
+  <label for="dnote">Com'era? Con chi, con cosa?</label><textarea id="dnote" rows="3"></textarea>
+  <div class="row" style="margin-top:14px"><button class="p g">Segna come stappata</button><button type="button" data-close>Annulla</button></div>
+</form></dialog>
+
+<dialog id="dPick"><h2 id="pickTitle"></h2><div id="pick"></div><p><button data-close>Chiudi</button></p></dialog>
+
+<dialog id="dCats">
+  <h2>Le tue categorie</h2>
+  <div id="catList"></div>
+  <div class="row" style="margin-top:14px"><input class="g" id="newCat" placeholder="Nuova categoria" aria-label="Nuova categoria" style="width:auto"><button id="bNewCat">Aggiungi</button></div>
+  <p><button class="p" data-close>Fatto</button></p>
+</dialog>
+
+<script src="zxing.min.js"></script>
+<script src="zbar.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const COLORS=['#8c2f45','#b4532a','#4f2350','#b08d1e','#2f7d73','#6b8e23','#c2607a','#8a6d3b'];
+const DEFAULTS=['Rossi quotidiani','Rossi per occasioni speciali','Rossi da conservare','Spumanti e bianchi da aperitivo','Spumanti da brindisi','Bianchi da tavola','Rosati','Dolci e da meditazione'].map((n,i)=>({id:'c'+i,name:n,color:COLORS[i]}));
+let bottles=[],cats=DEFAULTS,store=null,editing=null,drinking=null;
+const year=new Date().getFullYear();
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn,cls,label){const b=el('button',text,cls);b.type='button';b.onclick=fn;if(label)b.setAttribute('aria-label',label);return b}
+const title=b=>[b.name,b.vintage].filter(Boolean).join(' ');
+
+/* ---------- salvataggio ---------- */
+function localStore(){
+  const KEY='cantina-v1';let data={};
+  const read=()=>{const raw=localStorage.getItem(KEY);return raw?JSON.parse(raw):{}};
+  // si salva prima, poi si aggiorna lo schermo: se fallisce, nulla cambia
+  const commit=next=>{localStorage.setItem(KEY,JSON.stringify(next));data=next;apply(Object.values(data))};
+  return{start(){
+      try{data=read()}catch(e){$('status').textContent='Non riesco a leggere i dati salvati. Non modifico nulla.';return}
+      ready();apply(Object.values(data));
+    },
+    async set(d){commit({...read(),[d.id]:d})},
+    async setMany(list){const n=read();for(const d of list)n[d.id]=d;commit(n)},
+    async del(id){const n=read();delete n[id];commit(n)}}
+}
+function ready(){for(const i of['bScan','bAdd','bCats','bCsv','bBackup','bImport'])$(i).disabled=false}
+function apply(docs){
+  const s=docs.find(d=>d.id==='settings');
+  cats=s?s.categories.map(c=>({...c})):DEFAULTS;
+  bottles=docs.filter(d=>d.kind==='bottle').map(d=>({...d}));
+  render();if($('dCats').open&&!$('dCats').contains(document.activeElement?.closest('input')))renderCats();
+}
+async function write(fn){try{await fn();return true}catch(e){$('status').textContent='Salvataggio non riuscito. Riprova.';alertIn('Salvataggio non riuscito. Riprova.');return false}}
+function alertIn(msg){const d=document.querySelector('dialog[open]');if(!d)return;let p=d.querySelector('.err');if(!p){p=el('p',null,'warn err');d.append(p)}p.textContent=msg}
+const save=b=>write(()=>store.set(b));
+const saveCats=list=>write(()=>store.set({id:'settings',kind:'settings',categories:list}));
+
+/* ---------- elenco ---------- */
+function render(){
+  const q=$('search').value.trim().toLowerCase(),f=$('filter').value;
+  const n=bottles.reduce((a,b)=>a+b.qty,0),v=bottles.reduce((a,b)=>a+b.qty*(b.price||0),0);
+  $('summary').textContent=n+(n===1?' bottiglia':' bottiglie')+(v?' · valore circa '+v.toLocaleString('it-IT',{style:'currency',currency:'EUR'}):'');
+  const shown=bottles.filter(b=>(f==='out'?b.qty===0:b.qty>0&&(f!=='due'||(b.to&&b.to<=year)))&&[b.name,b.producer,b.region,b.vintage,b.place,b.barcode].join(' ').toLowerCase().includes(q));
+  const list=$('list');list.textContent='';
+  const known=new Set(cats.map(c=>c.id));
+  for(const c of[...cats,{id:'',name:'Senza categoria',color:'#888888'}]){
+    const items=shown.filter(b=>c.id?b.cat===c.id:!known.has(b.cat)).sort((a,b)=>title(a).localeCompare(title(b),'it'));
+    if(!items.length&&(q||f!=='in'||!c.id))continue;
+    const s=el('section'),h=el('div',null,'head');h.style.setProperty('--c',/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'#888888');
+    h.append(el('h2',c.name),el('span',String(items.reduce((a,b)=>a+b.qty,0)),'q'));s.append(h);
+    if(!items.length)s.append(el('div','Nessuna bottiglia','mute'));
+    for(const b of items){
+      const row=el('div',null,'bot'),info=btn(null,()=>openForm(b),'info');
+      info.append(el('div',title(b)),el('div',[b.producer,b.region,b.place].filter(Boolean).join(' · '),'mute'));
+      if(b.qty&&b.to&&b.to<=year)info.append(el('div',b.to<year?'Oltre l\'anno consigliato':'Da bere quest\'anno','warn'));
+      else if(b.from&&b.from>year)info.append(el('div','Aspetta fino al '+b.from,'mute'));
+      row.append(info,el('span',String(b.qty),'q'),btn('+',()=>save({...b,qty:b.qty+1}),null,'Aggiungi una bottiglia di '+title(b)));
+      if(b.qty)row.append(btn('Stappa',()=>openDrink(b)));
+      s.append(row);
+    }
+    list.append(s);
+  }
+  if(!shown.length&&(q||f!=='in'))list.append(el('p','Nessuna bottiglia trovata.','mute'));
+}
+$('search').oninput=render;$('filter').onchange=render;
+
+/* ---------- scheda ---------- */
+const FIELDS=['name','producer','cat','vintage','qty','type','region','price','place','from','to','barcode','notes'];
+function openForm(b,preset){
+  editing=b||null;
+  const sel=$('cat');sel.textContent='';
+  for(const c of[...cats,{id:'',name:'Senza categoria'}]){const o=el('option',c.name);o.value=c.id;sel.append(o)}
+  const v=b||{qty:1,type:'Rosso',cat:cats[0]?.id||'',...preset};
+  for(const k of FIELDS)$(k).value=v[k]??'';
+  $('formTitle').textContent=b?'Modifica bottiglia':'Nuova bottiglia';
+  $('codeNote').hidden=!(!b&&preset?.barcode);
+  $('codeNote').textContent='Codice letto: '+(preset?.barcode||'')+'. Non è ancora nella tua cantina: compila la scheda una volta e poi lo riconoscerò.';
+  $('bDel').hidden=!b;$('bDel').textContent='Elimina';
+  $('history').textContent=(b?.log||[]).map(l=>'Stappata il '+l.date+(l.stars?' · voto '+l.stars+'/5':'')+(l.note?' · '+l.note:'')).join('\n');
+  $('dForm').querySelector('.err')?.remove();
+  $('dForm').showModal();
+  if(!b&&preset?.barcode&&!preset.name)lookup(preset.barcode);
+}
+let lookupRun=0;
+async function lookup(code){
+  const run=++lookupRun,note=$('codeNote'),digits=String(code).replace(/\D/g,'');
+  const same=()=>run===lookupRun&&$('dForm').open&&!editing&&$('barcode').value===String(code);
+  note.textContent='Codice letto: '+digits+'. Cerco in Open Food Facts…';
+  try{
+    const r=await fetch('https://world.openfoodfacts.org/api/v3/product/'+digits+'.json?fields=product_name,product_name_it,brands&app_name=CantinaInTasca&app_version=1.0',{signal:AbortSignal.timeout(8000)});
+    if(!r.ok&&r.status!==404)throw new Error(r.status);
+    const p=(await r.json()).product||{},name=p.product_name_it||p.product_name,brand=(p.brands||'').split(',')[0].trim();
+    if(!same())return;
+    if(name&&!$('name').value)$('name').value=name;
+    if(brand&&!$('producer').value)$('producer').value=brand;
+    note.textContent=name||brand?'Trovato in Open Food Facts. Controlla i dati e aggiungi annata e categoria.':'Codice '+digits+' non trovato. Compila la scheda: la prossima volta lo riconoscerò.';
+  }catch(e){if(same())note.textContent='Ricerca non riuscita. Compila la scheda a mano: il codice resta salvato.'}
+}
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const d={...(editing||{id:'b'+uid(),kind:'bottle',log:[]})};
+  for(const k of FIELDS)d[k]=$(k).value.trim();
+  d.qty=Math.max(0,parseInt(d.qty,10)||0);
+  d.price=parseFloat(d.price.replace(',','.'))||'';
+  for(const k of['from','to'])d[k]=d[k]?Number(d[k]):'';
+  if(await save(d))$('dForm').close();
+};
+$('bDel').onclick=async()=>{
+  if($('bDel').textContent==='Elimina'){$('bDel').textContent='Conferma eliminazione';return}
+  if(await write(()=>store.del(editing.id)))$('dForm').close();
+};
+$('bAdd').onclick=()=>openForm();
+function openDrink(b){drinking=b;$('drinkTitle').textContent=title(b);$('stars').value='';$('dnote').value='';$('dDrink').querySelector('.err')?.remove();$('dDrink').showModal()}
+$('drinkForm').onsubmit=async e=>{
+  e.preventDefault();
+  const b=bottles.find(x=>x.id===drinking.id)||drinking;
+  const entry={date:new Date().toLocaleDateString('it-IT'),stars:$('stars').value,note:$('dnote').value.trim()};
+  if(await save({...b,qty:Math.max(0,b.qty-1),log:[...(b.log||[]),entry]}))$('dDrink').close();
+};
+
+/* ---------- categorie ---------- */
+function renderCats(){
+  const box=$('catList');box.textContent='';
+  cats.forEach((c,i)=>{
+    const row=el('div',null,'row');row.style.marginTop='10px';
+    const inp=el('input',null,'g');inp.value=c.name;inp.style.width='auto';inp.style.borderLeft='6px solid '+c.color;inp.setAttribute('aria-label','Nome categoria');
+    inp.onchange=()=>{const name=inp.value.trim();if(name)saveCats(cats.map(x=>x.id===c.id?{...x,name}:x))};
+    const move=d=>{const l=[...cats];[l[i],l[i+d]]=[l[i+d],l[i]];saveCats(l).then(renderCats)};
+    const up=btn('↑',()=>move(-1),null,'Sposta su'),down=btn('↓',()=>move(1),null,'Sposta giù');up.disabled=!i;down.disabled=i===cats.length-1;
+    const del=btn('✕',()=>{if(del.textContent==='✕'){del.textContent='Elimina?';return}saveCats(cats.filter(x=>x.id!==c.id)).then(renderCats)},null,'Elimina categoria');
+    row.append(inp,up,down,del);box.append(row);
+  });
+}
+$('bCats').onclick=()=>{renderCats();$('dCats').showModal()};
+$('bNewCat').onclick=async()=>{
+  const name=$('newCat').value.trim();if(!name)return;
+  if(await saveCats([...cats,{id:'c'+uid(),name,color:COLORS[cats.length%COLORS.length]}])){$('newCat').value='';renderCats()}
+};
+
+/* ---------- scansione ---------- */
+let reader=null,stream=null,scanRun=0;
+function newReader(){
+  const Z=window.ZXing,h=new Map();
+  h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E]);
+  h.set(Z.DecodeHintType.TRY_HARDER,true);
+  return new Z.BrowserMultiFormatReader(h);
+}
+async function zbar(canvas){
+  try{
+    const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+    const hit=(await window.zbarWasm.scanImageData(data)).find(s=>/EAN|UPC|ISBN/.test(s.typeName));
+    return hit?hit.decode():'';
+  }catch(e){return''}
+}
+function frame(src,w,h,max,crop){
+  const sw=w*crop,sh=h*crop,k=Math.min(1,max/Math.max(sw,sh));
+  const c=document.createElement('canvas');c.width=Math.round(sw*k);c.height=Math.round(sh*k);
+  c.getContext('2d',{willReadFrequently:true}).drawImage(src,(w-sw)/2,(h-sh)/2,sw,sh,0,0,c.width,c.height);
+  return c;
+}
+async function decodeStill(c){
+  const code=await zbar(c);if(code)return code;
+  if(!window.ZXing)return'';
+  try{return(await newReader().decodeFromImageUrl(c.toDataURL('image/jpeg',.92))).getText()}catch(e){return''}
+}
+function stopCam(){scanRun++;reader?.reset();reader=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=true}
+$('bScan').onclick=()=>{$('scanMsg').textContent='Inquadra il codice sulla retroetichetta, con buona luce.';$('code').value='';$('dScan').showModal()};
+$('dScan').addEventListener('close',stopCam);
+$('bLive').onclick=async()=>{
+  stopCam();const run=scanRun;
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+    if(run!==scanRun){st.getTracks().forEach(t=>t.stop());return}
+    stream=st;const v=$('video');v.srcObject=st;v.hidden=false;await v.play();
+    $('scanMsg').textContent='Fotocamera attiva. Tieni il codice a circa 15 cm, senza riflessi.';
+    let n=0;
+    while(run===scanRun){
+      if(v.videoWidth){
+        const c=frame(v,v.videoWidth,v.videoHeight,1600,n++%2?.6:1);
+        const code=n%5?await zbar(c):await decodeStill(c);
+        if(code&&run===scanRun){found(code);return}
+      }
+      await new Promise(r=>setTimeout(r,150));
+    }
+  }catch(e){if(run===scanRun){stopCam();$('scanMsg').textContent='La fotocamera dal vivo non è disponibile qui. Usa "Scatta una foto".'}}
+};
+$('bPhoto').onclick=()=>{stopCam();$('photo').click()};
+$('photo').onchange=async()=>{
+  const file=$('photo').files[0];$('photo').value='';if(!file)return;
+  if(!window.ZXing&&!window.zbarWasm){$('scanMsg').textContent='Il lettore non si è caricato. Scrivi le cifre.';return}
+  $('scanMsg').textContent='Leggo la foto…';
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    // provo a più dimensioni e ritagli
+    for(const[max,crop]of[[1600,1],[2400,1],[1000,1],[1600,.6],[1600,.35],[600,1]]){
+      const code=await decodeStill(frame(img,img.width,img.height,max,crop));
+      if(code){found(code);return}
+    }
+    $('scanMsg').textContent='Non ho letto il codice in questa foto. Fai riempire al codice metà inquadratura, a fuoco e senza riflessi, oppure scrivi le cifre.';
+  }catch(e){$('scanMsg').textContent='Non riesco ad aprire la foto. Riprova.'}
+  finally{URL.revokeObjectURL(url)}
+};
+$('bCode').onclick=()=>{const c=$('code').value.replace(/\D/g,'');if(c)found(c);else $('scanMsg').textContent='Scrivi le cifre del codice.'};
+const norm=c=>String(c||'').replace(/^0+/,'');
+function found(code){
+  $('dScan').close();stopCam();
+  const hits=bottles.filter(b=>b.barcode&&norm(b.barcode)===norm(code));
+  if(!hits.length){openForm(null,{barcode:code});return}
+  $('pickTitle').textContent='Codice già registrato';
+  const box=$('pick');box.textContent='';
+  for(const b of hits){
+    const row=el('div',null,'bot');row.append(el('div',title(b)+' ('+b.qty+')','info'),
+      btn('+1',async()=>{if(await save({...b,qty:b.qty+1}))$('dPick').close()}));
+    if(b.qty)row.append(btn('Stappa',()=>{$('dPick').close();openDrink(b)}));
+    box.append(row);
+  }
+  const other=btn('È un\'altra annata',()=>{$('dPick').close();const{name,producer,cat,type,region}=hits[0];openForm(null,{name,producer,cat,type,region,barcode:code})});
+  other.style.marginTop='12px';box.append(other);
+  $('dPick').showModal();
+}
+document.querySelectorAll('[data-close]').forEach(b=>{b.type='button';b.onclick=()=>b.closest('dialog').close()});
+
+/* ---------- esportazione ---------- */
+function csv(){
+  const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+  const rows=[['Categoria','Nome','Produttore','Annata','Bottiglie','Tipo','Regione','Prezzo','Posizione','Dal','Entro','Codice','Note','Stappature']];
+  for(const b of bottles)rows.push([cats.find(c=>c.id===b.cat)?.name,b.name,b.producer,b.vintage,b.qty,b.type,b.region,String(b.price??'').replace('.',','),b.place,b.from,b.to,b.barcode,b.notes,(b.log||[]).map(l=>[l.date,l.stars,l.note].join(' ')).join(' | ')]);
+  return'\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n');
+}
+async function give(name,text,type){
+  const file=new File([text],name,{type});
+  if(navigator.canShare?.({files:[file]})&&/iPhone|iPad/.test(navigator.userAgent)){
+    try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+  }
+  const a=el('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();
+}
+$('bCsv').onclick=()=>give('cantina.csv',csv(),'text/csv');
+$('bBackup').onclick=()=>give('cantina-copia.json',JSON.stringify({app:'cantina',categories:cats,bottles}),'application/json');
+function parseCsv(t){
+  const rows=[[]];let v='',q=false;t=t.replace(/^\ufeff/,'');
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){v+='"';i++}else q=false}else v+=c}
+    else if(c==='"')q=true;
+    else if(c===';'){rows.at(-1).push(v);v=''}
+    else if(c==='\n'){rows.at(-1).push(v);v='';rows.push([])}
+    else if(c!=='\r')v+=c;
+  }
+  rows.at(-1).push(v);return rows.filter(r=>r.length>1);
+}
+function fromCsv(text){
+  const[head,...rows]=parseCsv(text);
+  if(!head||head[0]!=='Categoria'||head[1]!=='Nome')throw new Error('formato');
+  const list=[...cats],out=[],key=b=>[b.name,b.producer,b.vintage,b.barcode].join('|').toLowerCase();
+  const have=new Set(bottles.map(key));
+  for(const r of rows){
+    const[cn,name,producer,vintage,qty,type,region,price,place,from,to,barcode,notes,hist]=r.map(x=>(x||'').replace(/^'(?=[=+\-@])/,''));
+    if(!name)continue;
+    let c=list.find(x=>x.name===cn);
+    if(!c&&cn){c={id:'c'+uid(),name:cn,color:COLORS[list.length%COLORS.length]};list.push(c)}
+    const b={id:'b'+uid(),kind:'bottle',cat:c?.id||'',name,producer,vintage,qty:Math.max(0,parseInt(qty,10)||0),type,region,price:parseFloat((price||'').replace(',','.'))||'',place,from:Number(from)||'',to:Number(to)||'',barcode,notes:[notes,hist&&'Stappature: '+hist].filter(Boolean).join('\n'),log:[]};
+    if(!have.has(key(b)))out.push(b);
+  }
+  return{categories:list,bottles:out};
+}
+function fromJson(text){
+  const d=JSON.parse(text);
+  if(d.app!=='cantina'||!Array.isArray(d.bottles)||!Array.isArray(d.categories))throw new Error('formato');
+  const list=[...d.categories,...cats.filter(c=>!d.categories.some(x=>x.id===c.id))];
+  return{categories:list,bottles:d.bottles.filter(b=>b.id&&b.name).map(b=>({...b,kind:'bottle',qty:Math.max(0,parseInt(b.qty,10)||0),log:Array.isArray(b.log)?b.log:[]}))};
+}
+$('bImport').onclick=()=>$('importFile').click();
+$('importFile').onchange=async()=>{
+  const f=$('importFile').files[0];$('importFile').value='';if(!f)return;
+  try{
+    const text=await f.text(),d=text.trim().startsWith('{')?fromJson(text):fromCsv(text);
+    await store.setMany([{id:'settings',kind:'settings',categories:d.categories},...d.bottles]);
+    $('status').textContent='Importate '+d.bottles.length+' schede.';
+  }catch(e){$('status').textContent='Importazione non riuscita: usa un file CSV o una copia creata da questa app.'}
+};
+store=localStore();store.start();
+navigator.storage?.persist?.();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
